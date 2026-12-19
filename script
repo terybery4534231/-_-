@@ -2,47 +2,45 @@
 --  COMBINED: FPV 3D ACRO DRONE + ROOT TELEPORTER
 --  + GUI HIDE TOGGLE (DPAD LEFT)
 --  + TELEPORT TOGGLE (Menu Button)
---  + DEEP COREGUI HIDER (TopBarApp + hashed object)
---  Layers: SetCore + ScreenGui sweep + deep CoreGui property hide
 -- ============================================================
 
-local Players          = game:GetService("Players")
-local RunService       = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local GuiService       = game:GetService("GuiService")
-local StarterGui       = game:GetService("StarterGui")
+local Players         = game:GetService("Players")
+local RunService      = game:GetService("RunService")
+local UserInputService= game:GetService("UserInputService")
+local GuiService      = game:GetService("GuiService")
+local StarterGui      = game:GetService("StarterGui")
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
 -- ============ CONFIG ACRO ============
-local STICK_SENSITIVITY  = 300
-local ROLL_MULTIPLIER    = 1.5
-local EXPO               = 1.2
-local THROTTLE_MAX_POWER = 130
-local DRAG               = 0.992
-local GRAVITY_FORCE      = 45
-local CAMERA_TILT        = 30
-local DEADZONE           = 0.15
-local BOUNCE_ELASTICITY  = 0.2
-local SLIDE_BOOST        = 50
-local SLIDE_FRICTION     = 0.98
+local STICK_SENSITIVITY = 300
+local ROLL_MULTIPLIER   = 1.5
+local EXPO              = 1.2
+local THROTTLE_MAX_POWER= 130
+local DRAG              = 0.992
+local GRAVITY_FORCE     = 45
+local CAMERA_TILT       = 30
+local DEADZONE          = 0.15
+local BOUNCE_ELASTICITY = 0.2
+local SLIDE_BOOST       = 50
+local SLIDE_FRICTION    = 0.98
 
 -- ============ CONFIG TELEPORT ============
-local MODE       = 1
-local INTERVAL   = 1
-local LARGE_SIZE = 5
-local OFFSET_Y   = -3
+local MODE      = 1
+local INTERVAL  = 1
+local LARGE_SIZE= 5
+local OFFSET_Y  = -3
 local teleportEnabled = false
 
 -- ============ STATE ============
-local active          = false
-local unarmed         = false
-local velocity        = Vector3.new()
-local currentPos      = camera.CFrame.Position
-local droneRotation   = CFrame.new()
-local guiHidden       = false
-local hiddenGuiStates = {}
+local active         = false
+local unarmed        = false
+local velocity       = Vector3.new()
+local currentPos     = camera.CFrame.Position
+local droneRotation  = CFrame.new()
+local guiHidden      = false
+local hiddenGuiStates= {}
 
 -- ============ GUI ============
 local screenGui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
@@ -109,6 +107,7 @@ unarmedLabel.Font = Enum.Font.SourceSansBold
 unarmedLabel.TextSize = 14
 Instance.new("UICorner", unarmedLabel)
 
+-- NEW: Teleport toggle button
 local teleportBtn = Instance.new("TextButton", screenGui)
 teleportBtn.Size = UDim2.new(0, 160, 0, 40)
 teleportBtn.Position = UDim2.new(1, -180, 0, 165)
@@ -199,6 +198,7 @@ local function toggleUnarmed()
 	end
 end
 
+-- ============ TELEPORT TOGGLE ============
 local function toggleTeleport()
 	teleportEnabled = not teleportEnabled
 	if teleportEnabled then
@@ -207,6 +207,7 @@ local function toggleTeleport()
 	else
 		teleportBtn.Text = "TELEPORT: OFF (X)"
 		teleportBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+		-- Unanchor character when teleport is disabled (unless drone is holding it)
 		if not active then
 			local char = player.Character
 			local hrp = char and char:FindFirstChild("HumanoidRootPart")
@@ -215,7 +216,7 @@ local function toggleTeleport()
 	end
 end
 
--- ============ CORE GUI HIDE (SetCore) — LAYER 1 ============
+-- ============ FULL UI HIDER ============
 local CORE_TYPES = {
 	Enum.CoreGuiType.All,
 	Enum.CoreGuiType.PlayerList,
@@ -241,85 +242,6 @@ local function enableCoreGui()
 	pcall(function() StarterGui:SetCore("ResetButtonCallback", true) end)
 end
 
--- ============ DEEP COREGUI HIDER — LAYER 3 ============
-local HIDDEN_CORE_NAMES = {
-	"TopBarApp",
-	"d7df417e5e0e305b7f245cf74258513800c9a5463c97b95e457b2a42e11ff495",
-}
-
-local savedCoreStates = {}
-
-local function snapshotProps(obj)
-	local snap = {}
-	pcall(function() snap.Enabled                = obj.Enabled end)
-	pcall(function() snap.Visible                = obj.Visible end)
-	pcall(function() snap.Size                   = obj.Size end)
-	pcall(function() snap.Position               = obj.Position end)
-	pcall(function() snap.BackgroundTransparency = obj.BackgroundTransparency end)
-	pcall(function() snap.Transparency           = obj.Transparency end)
-	return snap
-end
-
-local function hideObjectDeep(obj)
-	if not obj or savedCoreStates[obj] then return end
-	savedCoreStates[obj] = snapshotProps(obj)
-
-	pcall(function() if obj:IsA("ScreenGui") or obj:IsA("LayerCollector") then obj.Enabled = false end end)
-	pcall(function() if obj:IsA("GuiObject") then obj.Visible = false end end)
-	pcall(function() obj.Size = UDim2.new(0, 0, 0, 0) end)
-	pcall(function() obj.Position = UDim2.new(0, -99999, 0, -99999) end)
-	pcall(function() obj.BackgroundTransparency = 1 end)
-	pcall(function() obj.Transparency = 1 end)
-
-	for _, desc in ipairs(obj:GetDescendants()) do
-		if not savedCoreStates[desc] then
-			savedCoreStates[desc] = snapshotProps(desc)
-		end
-		pcall(function() if desc:IsA("GuiObject") then desc.Visible = false end end)
-		pcall(function() desc.BackgroundTransparency = 1 end)
-		pcall(function()
-			if desc:IsA("TextLabel") or desc:IsA("TextButton") then
-				desc.TextTransparency = 1
-			end
-		end)
-		pcall(function()
-			if desc:IsA("ImageLabel") or desc:IsA("ImageButton") then
-				desc.ImageTransparency = 1
-			end
-		end)
-	end
-end
-
-local function restoreObjectDeep(obj)
-	local snap = savedCoreStates[obj]
-	if not snap then return end
-	for k, v in pairs(snap) do
-		pcall(function() obj[k] = v end)
-	end
-	savedCoreStates[obj] = nil
-end
-
-local function hideAllCoreObjects()
-	pcall(function()
-		local cg = game:GetService("CoreGui")
-		for _, name in ipairs(HIDDEN_CORE_NAMES) do
-			local obj = cg:FindFirstChild(name)
-			if obj then hideObjectDeep(obj) end
-		end
-	end)
-end
-
-local function restoreAllCoreObjects()
-	local keys = {}
-	for obj in pairs(savedCoreStates) do
-		table.insert(keys, obj)
-	end
-	for _, obj in ipairs(keys) do
-		restoreObjectDeep(obj)
-	end
-end
-
--- ============ SCREEN GUI HIDE — LAYER 2 ============
 local function hideScreenGuis()
 	local pg = player:FindFirstChild("PlayerGui")
 	if pg then
@@ -332,6 +254,7 @@ local function hideScreenGuis()
 			end
 		end
 	end
+	-- Try CoreGui directly (some executors allow it)
 	pcall(function()
 		local cg = game:GetService("CoreGui")
 		for _, gui in ipairs(cg:GetChildren()) do
@@ -345,15 +268,13 @@ local function hideScreenGuis()
 	end)
 end
 
--- ============ COMBINED HIDE / SHOW (all 3 layers) ============
 local function hideAllGui()
 	disableCoreGui()
 	hideScreenGuis()
-	hideAllCoreObjects()
+	-- Retry topbar disable for ~3s (it can fail immediately on join)
 	task.spawn(function()
 		for _ = 1, 60 do
 			pcall(function() StarterGui:SetCore("TopbarEnabled", false) end)
-			hideAllCoreObjects()
 			task.wait(0.05)
 		end
 	end)
@@ -361,7 +282,6 @@ end
 
 local function showAllGui()
 	enableCoreGui()
-	restoreAllCoreObjects()
 	for gui, state in pairs(hiddenGuiStates) do
 		if gui and gui.Parent then
 			gui.Enabled = state
@@ -375,22 +295,15 @@ local function toggleAllGui()
 	if guiHidden then hideAllGui() else showAllGui() end
 end
 
--- Combined Heartbeat watcher — re-runs all 3 layers every frame while hidden
+-- Heartbeat watcher: keep everything hidden while toggled
 RunService.Heartbeat:Connect(function()
 	if not guiHidden then return end
-
-	-- Layer 1
 	pcall(function() StarterGui:SetCore("TopbarEnabled", false) end)
 	pcall(function()
 		for _, ct in ipairs(CORE_TYPES) do
 			StarterGui:SetCoreGuiEnabled(ct, false)
 		end
 	end)
-
-	-- Layer 3
-	hideAllCoreObjects()
-
-	-- Layer 2
 	local pg = player:FindFirstChild("PlayerGui")
 	if pg then
 		for _, gui in ipairs(pg:GetChildren()) do
@@ -473,6 +386,7 @@ end)
 
 -- ============ INPUT ============
 UserInputService.InputBegan:Connect(function(input, processed)
+	-- GUI hide: always handled, bypasses "processed" so games can't swallow it
 	if input.KeyCode == Enum.KeyCode.DPadLeft then
 		toggleAllGui()
 		return
@@ -548,6 +462,7 @@ local function teleportRoutine()
 	end
 end
 
+-- Non-blocking loop
 task.spawn(function()
 	while true do
 		teleportRoutine()
