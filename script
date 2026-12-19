@@ -1,48 +1,48 @@
 -- ============================================================
 --  COMBINED: FPV 3D ACRO DRONE + ROOT TELEPORTER
 --  + GUI HIDE TOGGLE (DPAD LEFT)
+--  + TELEPORT TOGGLE (Menu Button)
 -- ============================================================
 
-local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
-local UserInputService = game:GetService("UserInputService")
-local GuiService = game:GetService("GuiService")
-local StarterGui = game:GetService("StarterGui")
+local Players         = game:GetService("Players")
+local RunService      = game:GetService("RunService")
+local UserInputService= game:GetService("UserInputService")
+local GuiService      = game:GetService("GuiService")
+local StarterGui      = game:GetService("StarterGui")
 
 local player = Players.LocalPlayer
 local camera = workspace.CurrentCamera
 
--- ============ CONFIGURAZIONE ACRO ============
+-- ============ CONFIG ACRO ============
 local STICK_SENSITIVITY = 300
-local ROLL_MULTIPLIER = 1.5
-local EXPO = 1.2
-local THROTTLE_MAX_POWER = 130
-
--- FISICA
-local DRAG = 0.992
-local GRAVITY_FORCE = 45
-local CAMERA_TILT = 30
-local DEADZONE = 0.15
+local ROLL_MULTIPLIER   = 1.5
+local EXPO              = 1.2
+local THROTTLE_MAX_POWER= 130
+local DRAG              = 0.992
+local GRAVITY_FORCE     = 45
+local CAMERA_TILT       = 30
+local DEADZONE          = 0.15
 local BOUNCE_ELASTICITY = 0.2
-local SLIDE_BOOST = 50
-local SLIDE_FRICTION = 0.98
+local SLIDE_BOOST       = 50
+local SLIDE_FRICTION    = 0.98
 
--- ============ CONFIGURAZIONE TELEPORTER ============
-local MODE = 1            -- 1 = under camera (ground), 2 = inside large part
-local INTERVAL = 1
-local LARGE_SIZE = 5
-local OFFSET_Y = -3
+-- ============ CONFIG TELEPORT ============
+local MODE      = 1
+local INTERVAL  = 1
+local LARGE_SIZE= 5
+local OFFSET_Y  = -3
+local teleportEnabled = false
 
--- ============ STATO ============
-local active = false
-local unarmed = false
-local velocity = Vector3.new()
-local currentPos = camera.CFrame.Position
-local droneRotation = CFrame.new()
-local guiHidden = false
-local hiddenGuiStates = {}
+-- ============ STATE ============
+local active         = false
+local unarmed        = false
+local velocity       = Vector3.new()
+local currentPos     = camera.CFrame.Position
+local droneRotation  = CFrame.new()
+local guiHidden      = false
+local hiddenGuiStates= {}
 
--- ============ GUI SETUP ============
+-- ============ GUI ============
 local screenGui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
 screenGui.Name = "DroneGuiAcro3D"
 screenGui.ResetOnSpawn = false
@@ -107,52 +107,58 @@ unarmedLabel.Font = Enum.Font.SourceSansBold
 unarmedLabel.TextSize = 14
 Instance.new("UICorner", unarmedLabel)
 
+-- NEW: Teleport toggle button
+local teleportBtn = Instance.new("TextButton", screenGui)
+teleportBtn.Size = UDim2.new(0, 160, 0, 40)
+teleportBtn.Position = UDim2.new(1, -180, 0, 165)
+teleportBtn.Text = "TELEPORT: OFF (X)"
+teleportBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+teleportBtn.TextColor3 = Color3.new(1, 1, 1)
+teleportBtn.Font = Enum.Font.SourceSansBold
+teleportBtn.TextSize = 14
+Instance.new("UICorner", teleportBtn)
+
 -- ============ SLIDERS ============
 local isDraggingSpeed = false
-local isDraggingTilt = false
+local isDraggingTilt  = false
 
 local function updateSliders()
-	local mouseLocation = UserInputService:GetMouseLocation()
+	local ml = UserInputService:GetMouseLocation()
 	local inset = GuiService:GetGuiInset()
-	local adjustedMouseX = mouseLocation.X - inset.X
+	local mx = ml.X - inset.X
 
 	if isDraggingSpeed then
-		local relativeX = adjustedMouseX - sliderFrame.AbsolutePosition.X
-		local percentage = math.clamp(relativeX / sliderFrame.AbsoluteSize.X, 0, 1)
-		sliderBar.Size = UDim2.new(percentage, 0, 1, 0)
-		THROTTLE_MAX_POWER = percentage * 500
+		local p = math.clamp((mx - sliderFrame.AbsolutePosition.X) / sliderFrame.AbsoluteSize.X, 0, 1)
+		sliderBar.Size = UDim2.new(p, 0, 1, 0)
+		THROTTLE_MAX_POWER = p * 500
 		sliderLabel.Text = "SPEED: " .. math.floor(THROTTLE_MAX_POWER)
 	elseif isDraggingTilt then
-		local relativeX = adjustedMouseX - tiltFrame.AbsolutePosition.X
-		local percentage = math.clamp(relativeX / tiltFrame.AbsoluteSize.X, 0, 1)
-		tiltBar.Size = UDim2.new(percentage, 0, 1, 0)
-		CAMERA_TILT = percentage * 60
+		local p = math.clamp((mx - tiltFrame.AbsolutePosition.X) / tiltFrame.AbsoluteSize.X, 0, 1)
+		tiltBar.Size = UDim2.new(p, 0, 1, 0)
+		CAMERA_TILT = p * 60
 		tiltLabel.Text = "TILT: " .. math.floor(CAMERA_TILT) .. "°"
 	end
 end
 
 sliderFrame.InputBegan:Connect(function(i)
 	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-		isDraggingSpeed = true
-		updateSliders()
+		isDraggingSpeed = true; updateSliders()
 	end
 end)
 
 tiltFrame.InputBegan:Connect(function(i)
 	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-		isDraggingTilt = true
-		updateSliders()
+		isDraggingTilt = true; updateSliders()
 	end
 end)
 
 UserInputService.InputEnded:Connect(function(i)
 	if i.UserInputType == Enum.UserInputType.MouseButton1 or i.UserInputType == Enum.UserInputType.Touch then
-		isDraggingSpeed = false
-		isDraggingTilt = false
+		isDraggingSpeed = false; isDraggingTilt = false
 	end
 end)
 
--- ============ TOGGLE DRONE ============
+-- ============ DRONE TOGGLE ============
 local function toggle()
 	active = not active
 	local char = player.Character
@@ -173,7 +179,7 @@ local function toggle()
 		toggleBtn.Text = "3D ACRO: ON"
 		toggleBtn.BackgroundColor3 = Color3.fromRGB(200, 50, 50)
 	else
-		if hrp then hrp.Anchored = false end
+		if hrp and not teleportEnabled then hrp.Anchored = false end
 		camera.CameraType = Enum.CameraType.Custom
 		toggleBtn.Text = "3D ACRO: OFF (Y)"
 		toggleBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
@@ -192,40 +198,93 @@ local function toggleUnarmed()
 	end
 end
 
--- ============ GUI HIDE (DPAD LEFT) ============
-local function hideAllGui()
-	-- Roblox Core UI (topbar, chat, backpack, etc.)
-	pcall(function()
-		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, false)
-	end)
-	pcall(function()
-		StarterGui:SetCore("TopbarEnabled", false)
-	end)
-	-- Any game UI (ScreenGuis in PlayerGui, including our own)
-	local pg = player:FindFirstChild("PlayerGui")
-	if pg then
-		for _, gui in ipairs(pg:GetChildren()) do
-			if gui:IsA("ScreenGui") then
-				hiddenGuiStates[gui] = gui.Enabled
-				gui.Enabled = false
-			end
+-- ============ TELEPORT TOGGLE ============
+local function toggleTeleport()
+	teleportEnabled = not teleportEnabled
+	if teleportEnabled then
+		teleportBtn.Text = "TELEPORT: ON (X)"
+		teleportBtn.BackgroundColor3 = Color3.fromRGB(50, 200, 50)
+	else
+		teleportBtn.Text = "TELEPORT: OFF (X)"
+		teleportBtn.BackgroundColor3 = Color3.fromRGB(30, 30, 30)
+		-- Unanchor character when teleport is disabled (unless drone is holding it)
+		if not active then
+			local char = player.Character
+			local hrp = char and char:FindFirstChild("HumanoidRootPart")
+			if hrp then hrp.Anchored = false end
 		end
 	end
 end
 
-local function showAllGui()
-	pcall(function()
-		StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.All, true)
-	end)
-	pcall(function()
-		StarterGui:SetCore("TopbarEnabled", true)
-	end)
+-- ============ FULL UI HIDER ============
+local CORE_TYPES = {
+	Enum.CoreGuiType.All,
+	Enum.CoreGuiType.PlayerList,
+	Enum.CoreGuiType.Health,
+	Enum.CoreGuiType.Backpack,
+	Enum.CoreGuiType.Chat,
+	Enum.CoreGuiType.EmotesMenu,
+}
+
+local function disableCoreGui()
+	for _, ct in ipairs(CORE_TYPES) do
+		pcall(function() StarterGui:SetCoreGuiEnabled(ct, false) end)
+	end
+	pcall(function() StarterGui:SetCore("TopbarEnabled", false) end)
+	pcall(function() StarterGui:SetCore("ResetButtonCallback", false) end)
+end
+
+local function enableCoreGui()
+	for _, ct in ipairs(CORE_TYPES) do
+		pcall(function() StarterGui:SetCoreGuiEnabled(ct, true) end)
+	end
+	pcall(function() StarterGui:SetCore("TopbarEnabled", true) end)
+	pcall(function() StarterGui:SetCore("ResetButtonCallback", true) end)
+end
+
+local function hideScreenGuis()
 	local pg = player:FindFirstChild("PlayerGui")
 	if pg then
-		for gui, state in pairs(hiddenGuiStates) do
-			if gui and gui.Parent then
-				gui.Enabled = state
+		for _, gui in ipairs(pg:GetChildren()) do
+			if gui:IsA("ScreenGui") then
+				if hiddenGuiStates[gui] == nil then
+					hiddenGuiStates[gui] = gui.Enabled
+				end
+				gui.Enabled = false
 			end
+		end
+	end
+	-- Try CoreGui directly (some executors allow it)
+	pcall(function()
+		local cg = game:GetService("CoreGui")
+		for _, gui in ipairs(cg:GetChildren()) do
+			if gui:IsA("ScreenGui") then
+				if hiddenGuiStates[gui] == nil then
+					hiddenGuiStates[gui] = gui.Enabled
+				end
+				gui.Enabled = false
+			end
+		end
+	end)
+end
+
+local function hideAllGui()
+	disableCoreGui()
+	hideScreenGuis()
+	-- Retry topbar disable for ~3s (it can fail immediately on join)
+	task.spawn(function()
+		for _ = 1, 60 do
+			pcall(function() StarterGui:SetCore("TopbarEnabled", false) end)
+			task.wait(0.05)
+		end
+	end)
+end
+
+local function showAllGui()
+	enableCoreGui()
+	for gui, state in pairs(hiddenGuiStates) do
+		if gui and gui.Parent then
+			gui.Enabled = state
 		end
 	end
 	hiddenGuiStates = {}
@@ -236,23 +295,27 @@ local function toggleAllGui()
 	if guiHidden then hideAllGui() else showAllGui() end
 end
 
--- Keep everything hidden even if a game re-enables its UI or creates new ScreenGuis
+-- Heartbeat watcher: keep everything hidden while toggled
 RunService.Heartbeat:Connect(function()
 	if not guiHidden then return end
+	pcall(function() StarterGui:SetCore("TopbarEnabled", false) end)
+	pcall(function()
+		for _, ct in ipairs(CORE_TYPES) do
+			StarterGui:SetCoreGuiEnabled(ct, false)
+		end
+	end)
 	local pg = player:FindFirstChild("PlayerGui")
 	if pg then
 		for _, gui in ipairs(pg:GetChildren()) do
 			if gui:IsA("ScreenGui") and gui.Enabled then
-				if hiddenGuiStates[gui] == nil then
-					hiddenGuiStates[gui] = true
-				end
+				if hiddenGuiStates[gui] == nil then hiddenGuiStates[gui] = true end
 				gui.Enabled = false
 			end
 		end
 	end
 end)
 
--- ============ FISICA RAYCAST ============
+-- ============ RAYCAST / ACRO ============
 local raycastParams = RaycastParams.new()
 raycastParams.FilterType = Enum.RaycastFilterType.Exclude
 local function updateFilter(char)
@@ -261,12 +324,11 @@ end
 updateFilter(player.Character or player.CharacterAdded:Wait())
 player.CharacterAdded:Connect(updateFilter)
 
-local function applyExpo(value)
-	local sign = value > 0 and 1 or -1
-	return sign * (math.abs(value) ^ EXPO)
+local function applyExpo(v)
+	local s = v > 0 and 1 or -1
+	return s * (math.abs(v) ^ EXPO)
 end
 
--- ============ RENDER LOOP ============
 RunService.RenderStepped:Connect(function(dt)
 	if isDraggingSpeed or isDraggingTilt then updateSliders() end
 	if not active then return end
@@ -282,7 +344,7 @@ RunService.RenderStepped:Connect(function(dt)
 			if math.abs(pos.Y) > DEADZONE then throttleInput = pos.Y end
 		elseif input.KeyCode == Enum.KeyCode.Thumbstick2 then
 			if math.abs(pos.Y) > DEADZONE then pitch = applyExpo(-pos.Y) end
-			if math.abs(pos.X) > DEADZONE then roll = applyExpo(pos.X) end
+			if math.abs(pos.X) > DEADZONE then roll  = applyExpo(pos.X) end
 		end
 	end
 
@@ -305,16 +367,16 @@ RunService.RenderStepped:Connect(function(dt)
 
 	local groundRay = workspace:Raycast(currentPos, Vector3.new(0, -2.5, 0), raycastParams)
 	if groundRay and unarmed then
-		local normal = groundRay.Normal
-		if normal.Y < 0.9999 then
-			local slideDir = (Vector3.new(0, -1, 0) - (normal * Vector3.new(0, -1, 0):Dot(normal))).Unit
+		local n = groundRay.Normal
+		if n.Y < 0.9999 then
+			local slideDir = (Vector3.new(0, -1, 0) - (n * Vector3.new(0, -1, 0):Dot(n))).Unit
 			velocity = (velocity + (slideDir * (GRAVITY_FORCE + SLIDE_BOOST) * dt)) * SLIDE_FRICTION
 		end
 	end
 
 	local rotDelta = CFrame.Angles(
 		math.rad(pitch * STICK_SENSITIVITY * dt),
-		math.rad(yaw * STICK_SENSITIVITY * dt),
+		math.rad(yaw   * STICK_SENSITIVITY * dt),
 		math.rad(-roll * (STICK_SENSITIVITY * ROLL_MULTIPLIER) * dt)
 	)
 	droneRotation = droneRotation * rotDelta
@@ -324,21 +386,24 @@ end)
 
 -- ============ INPUT ============
 UserInputService.InputBegan:Connect(function(input, processed)
-	-- GUI hide toggle – always works, even if game consumes input
+	-- GUI hide: always handled, bypasses "processed" so games can't swallow it
 	if input.KeyCode == Enum.KeyCode.DPadLeft then
 		toggleAllGui()
 		return
 	end
-
 	if processed then return end
+
 	if input.KeyCode == Enum.KeyCode.ButtonY or input.KeyCode == Enum.KeyCode.Y then
 		toggle()
 	elseif input.KeyCode == Enum.KeyCode.ButtonB or input.KeyCode == Enum.KeyCode.B then
 		toggleUnarmed()
+	elseif input.KeyCode == Enum.KeyCode.ButtonX or input.KeyCode == Enum.KeyCode.X then
+		toggleTeleport()
 	end
 end)
 
 toggleBtn.MouseButton1Click:Connect(toggle)
+teleportBtn.MouseButton1Click:Connect(toggleTeleport)
 
 -- ============ ROOT TELEPORTER ============
 local function getRoot()
@@ -355,14 +420,14 @@ local function teleportToGround()
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	params.FilterDescendantsInstances = {player.Character, camera}
-	local rayOrigin = camPos + Vector3.new(0, 5, 0)
-	local rayDirection = Vector3.new(0, -1000, 0)
-	local result = workspace:Raycast(rayOrigin, rayDirection, params)
+	local result = workspace:Raycast(
+		camPos + Vector3.new(0, 5, 0),
+		Vector3.new(0, -1000, 0),
+		params
+	)
 
 	if result then
-		local groundPos = result.Position
-		local newPos = groundPos + Vector3.new(0, OFFSET_Y, 0)
-		root.CFrame = CFrame.new(newPos)
+		root.CFrame = CFrame.new(result.Position + Vector3.new(0, OFFSET_Y, 0))
 		root.Anchored = true
 	end
 end
@@ -374,8 +439,8 @@ local function teleportToLargePart()
 	local largeParts = {}
 	for _, part in ipairs(workspace:GetDescendants()) do
 		if part:IsA("BasePart") and part.CanCollide then
-			local size = part.Size
-			if size.X > LARGE_SIZE and size.Y > LARGE_SIZE and size.Z > LARGE_SIZE then
+			local s = part.Size
+			if s.X > LARGE_SIZE and s.Y > LARGE_SIZE and s.Z > LARGE_SIZE then
 				table.insert(largeParts, part)
 			end
 		end
@@ -384,17 +449,12 @@ local function teleportToLargePart()
 	if #largeParts == 0 then return end
 
 	local target = largeParts[math.random(1, #largeParts)]
-	local center = target.Position
-	local newPos = center + Vector3.new(0, OFFSET_Y, 0)
-	root.CFrame = CFrame.new(newPos)
+	root.CFrame = CFrame.new(target.Position + Vector3.new(0, OFFSET_Y, 0))
 	root.Anchored = true
 end
 
 local function teleportRoutine()
-	-- Only run while drone is flying, otherwise it would anchor the character
-	-- and prevent normal walking. Remove this line if you want it always on.
-	if not active then return end
-
+	if not teleportEnabled then return end
 	if MODE == 1 then
 		teleportToGround()
 	elseif MODE == 2 then
@@ -402,7 +462,10 @@ local function teleportRoutine()
 	end
 end
 
-teleportRoutine()
-while wait(INTERVAL) do
-	teleportRoutine()
-end
+-- Non-blocking loop
+task.spawn(function()
+	while true do
+		teleportRoutine()
+		task.wait(INTERVAL)
+	end
+end)
